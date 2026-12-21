@@ -1,0 +1,130 @@
+name: Recover Kore and assemble complete preview
+on:
+  push:
+    branches: [voice-preview-v65]
+    paths: ['.github/workflows/recover-kore.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  build:
+    if: github.ref == 'refs/heads/voice-preview-v65' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        voice: [af_kore]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: voice-preview-v65
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Reconstruct exact V6.5 preview source
+        run: |
+          cat tools/preview-src/preview-*.b64 | base64 -d | gzip -d > index.html
+          python tools/build_audio.py --check-only --voices "${{ matrix.voice }}"
+      - name: Install audio tools from official Ubuntu sources
+        run: |
+          set -e
+          SOURCE=/etc/apt/sources.list.d/ubuntu.sources
+          if [ ! -f "$SOURCE" ]; then SOURCE=/etc/apt/sources.list; fi
+          sudo apt-get -o "Dir::Etc::sourcelist=$SOURCE" -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 update
+          sudo apt-get -o "Dir::Etc::sourcelist=$SOURCE" -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 install -y espeak-ng ffmpeg
+      - name: Install open-source Kokoro speech model
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install 'kokoro[espeak-fallback]==0.9.4' 'misaki[en]>=0.9.4' numpy soundfile
+      - name: Generate and validate 51 tracks
+        env:
+          VOICE: ${{ matrix.voice }}
+        run: |
+          rm -f audio-manifest.js
+          python tools/build_audio.py --voices "$VOICE" --jobs 4
+          mkdir -p voice-manifests
+          python - <<'PY'
+          import json,os,pathlib
+          v=os.environ['VOICE']
+          file=pathlib.Path('audio-manifest.js')
+          obj=json.loads(file.read_text().split('=',1)[1].strip().rstrip(';'))
+          assert set(obj)=={v}
+          tracks=obj[v]['tracks']
+          assert len(tracks)==51
+          assert all(pathlib.Path(t['src']).stat().st_size>1000 for t in tracks.values())
+          pathlib.Path('voice-manifests',v+'.json').write_text(json.dumps(obj[v],ensure_ascii=False,separators=(',',':')))
+          PY
+      - name: Save results only to preview branch (no billable artifacts)
+        env:
+          VOICE: ${{ matrix.voice }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git restore index.html
+          if git ls-files --error-unmatch audio-manifest.js >/dev/null 2>&1; then
+            git restore audio-manifest.js
+          else
+            rm -f audio-manifest.js
+          fi
+          rm -f "audio/$VOICE/checkpoint.json"
+          git add "audio/$VOICE/"*.mp3 "voice-manifests/$VOICE.json"
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Generate $VOICE: 50 articles and sample"
+          for attempt in $(seq 1 10); do
+            git fetch origin voice-preview-v65
+            git rebase origin/voice-preview-v65
+            if git push origin HEAD:refs/heads/voice-preview-v65; then exit 0; fi
+            sleep $((attempt * 5))
+          done
+          exit 1
+  package:
+    needs: build
+    if: github.ref == 'refs/heads/voice-preview-v65' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 345
+    steps:
+      - name: Wait for the five original voices to finish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 330); do
+            state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/50740667745" --jq .status)
+            echo "Original workflow status: $state"
+            if [ "$state" = completed ]; then exit 0; fi
+            sleep 60
+          done
+          exit 1
+      - uses: actions/checkout@v4
+        with:
+          ref: voice-preview-v65
+          fetch-depth: 1
+      - name: Assemble and check complete preview
+        run: |
+          cat tools/preview-src/preview-*.b64 | base64 -d | gzip -d > index.html
+          python - <<'PY'
+          import json,pathlib
+          voices=['af_heart','af_bella','af_sarah','af_aoede','af_kore','af_nova']
+          combined={}
+          for v in voices:
+              item=json.loads(pathlib.Path('voice-manifests',v+'.json').read_text())
+              tracks=item['tracks']
+              assert len(tracks)==51
+              assert all(pathlib.Path(t['src']).is_file() and pathlib.Path(t['src']).stat().st_size>1000 for t in tracks.values())
+              combined[v]=item
+          assert sum(len(v['tracks']) for v in combined.values())==306
+          pathlib.Path('audio-manifest.js').write_text('window.ROOM_AUDIO_MANIFEST='+json.dumps(combined,ensure_ascii=False,separators=(',',':'))+';\n')
+          print('Verified all 300 article recordings and six samples.')
+          PY
+          du -sh audio
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add index.html audio-manifest.js
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m 'Assemble V6.5 preview with all six natural voices'
+          git push origin HEAD:refs/heads/voice-preview-v65
