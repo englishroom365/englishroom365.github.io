@@ -7,7 +7,53 @@ on:
 permissions:
   contents: write
 jobs:
+  preflight:
+    if: github.ref == 'refs/heads/voice-preview-v65' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: voice-preview-v65
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Reconstruct exact V6.5 preview source
+        run: |
+          cat tools/preview-src/preview-*.b64 | base64 -d | gzip -d > index.html
+          python tools/build_audio.py --check-only --voices "af_heart"
+      - name: Install audio tools from official Ubuntu sources
+        run: |
+          set -e
+          SOURCE=/etc/apt/sources.list.d/ubuntu.sources
+          if [ ! -f "$SOURCE" ]; then SOURCE=/etc/apt/sources.list; fi
+          sudo apt-get -o "Dir::Etc::sourcelist=$SOURCE" -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 update
+          sudo apt-get -o "Dir::Etc::sourcelist=$SOURCE" -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 install -y espeak-ng ffmpeg
+      - name: Install open-source Kokoro speech model
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch==2.7.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install 'torch==2.7.1' 'kokoro==0.9.4' 'misaki[en]==0.9.4' 'transformers==4.51.3' 'huggingface-hub==0.30.2' 'spacy==3.8.7' 'spacy-curated-transformers==0.3.1' 'numpy==2.2.6' 'typer==0.15.4' 'typer-slim==0.15.4' 'click==8.1.8' soundfile
+          python -m spacy download en_core_web_sm
+          python -c "import torch; assert callable(torch.jit.script); print(torch.__version__)" 
+      - name: Test actual Kokoro synthesis with Heart
+        env:
+          HF_HUB_DISABLE_XET: 1
+        run: |
+          python - <<'PYTEST'
+          import torch, numpy as np
+          from kokoro import KPipeline
+          torch.set_num_threads(4)
+          p=KPipeline(lang_code='a',repo_id='hexgrad/Kokoro-82M',device='cpu')
+          for _,_,audio in p("Every morning, the city wakes up.",voice='af_heart',speed=1):
+              a=audio.detach().cpu().numpy()
+              assert a.size>12000 and np.isfinite(a).all() and np.max(np.abs(a))>.001
+              print(f"Verified real Heart waveform: {a.size/24000:.2f} seconds")
+              break
+          else: raise RuntimeError("No audio returned")
+          PYTEST
   build:
+    needs: preflight
     if: github.ref == 'refs/heads/voice-preview-v65' && github.event.repository.private == false
     runs-on: ubuntu-24.04
     timeout-minutes: 350
@@ -38,7 +84,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install torch==2.7.1 --index-url https://download.pytorch.org/whl/cpu
-          python -m pip install 'torch==2.7.1' 'kokoro==0.9.4' 'misaki[en]==0.9.4' 'transformers==4.51.3' 'huggingface-hub==0.30.2' 'spacy==3.8.7' 'spacy-curated-transformers==0.3.1' 'numpy==2.2.6' soundfile
+          python -m pip install 'torch==2.7.1' 'kokoro==0.9.4' 'misaki[en]==0.9.4' 'transformers==4.51.3' 'huggingface-hub==0.30.2' 'spacy==3.8.7' 'spacy-curated-transformers==0.3.1' 'numpy==2.2.6' 'typer==0.15.4' 'typer-slim==0.15.4' 'click==8.1.8' soundfile
           python -m spacy download en_core_web_sm
           python -c "import torch; assert callable(torch.jit.script); print(torch.__version__)" 
       - name: Generate and validate 51 tracks
