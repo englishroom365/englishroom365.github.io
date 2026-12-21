@@ -1,0 +1,40 @@
+name: Hide inline preview voice label
+on:
+  push:
+    branches: [voice-preview-v65]
+    paths: ['.github/workflows/hide-preview-voice-label.yml']
+permissions:
+  contents: write
+jobs:
+  patch:
+    if: github.ref == 'refs/heads/voice-preview-v65'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: voice-preview-v65
+          sparse-checkout: |
+            /index.html
+          sparse-checkout-cone-mode: false
+      - run: |
+          python - index.html <<'PY'
+          from pathlib import Path
+          import sys
+          p=Path(sys.argv[1])
+          s=p.read_text(encoding='utf-8')
+          for old,new in [
+              (";markVoiceLine(i,voiceName())", ""),
+              (";markVoiceLine(j,voiceName())", ""),
+              ("正文逐句、循环、全文均使用选定网站音色，播放时显示实际音色。","正文逐句、循环、全文均使用选定网站音色。"),
+          ]:
+              assert s.count(old)==1,old
+              s=s.replace(old,new,1)
+          p.write_text(s,encoding='utf-8')
+          print('Removed only inline active voice labels; retained player status and error messages.')
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add index.html
+          git commit -m 'Remove active voice label from reader'
+          git push origin HEAD:refs/heads/voice-preview-v65
