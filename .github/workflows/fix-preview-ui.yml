@@ -1,0 +1,29 @@
+name: Fix preview UI without regenerating audio
+on:
+  push:
+    branches: [voice-preview-v65]
+    paths: ['.github/workflows/fix-preview-ui.yml']
+permissions:
+  contents: write
+jobs:
+  patch:
+    if: github.ref == 'refs/heads/voice-preview-v65'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: voice-preview-v65
+          sparse-checkout: |
+            /index.html
+            /tools/patch_preview_ui.py
+          sparse-checkout-cone-mode: false
+      - name: Apply preview updates
+        run: |
+          python tools/patch_preview_ui.py index.html
+          git diff --stat
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add index.html
+          git commit -m 'Fix sentence audio routing and simplify lookup card'
+          git push origin HEAD:refs/heads/voice-preview-v65

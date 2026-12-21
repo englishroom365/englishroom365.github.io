@@ -1,0 +1,27 @@
+name: Align preview audio cues
+on:
+  push:
+    branches: [voice-preview-v65]
+    paths: ['.github/workflows/fix-preview-cues.yml']
+permissions:
+  contents: write
+jobs:
+  patch:
+    if: github.ref == 'refs/heads/voice-preview-v65'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: voice-preview-v65
+          sparse-checkout: |
+            /index.html
+            /tools/patch_cue_alignment.py
+          sparse-checkout-cone-mode: false
+      - run: |
+          python tools/patch_cue_alignment.py index.html
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add index.html
+          git commit -m 'Map existing audio segments to displayed sentences'
+          git push origin HEAD:refs/heads/voice-preview-v65
