@@ -620,7 +620,7 @@ function loadTrack(t,i,kind){
   stopPlayer();const serial=playSerial;track=t;trackIndex=i;mode=kind;
   const url=audioURL(t),start=t.cues[i]||0;let seekPending=true;
   if(player.src!==url){player=new Audio();player.preload='auto';player.src=url;}
-  if(kind!=='sample'){msg(voiceName()+' · 正在播放第 '+(i+1)+' 句');markVoiceLine(i,voiceName())}else msg(voiceName()+' · 正在试听');
+  if(kind!=='sample'){msg(voiceName()+' · 正在播放第 '+(i+1)+' 句')}else msg(voiceName()+' · 正在试听');
   const seek=()=>{if(serial!==playSerial)return;try{player.currentTime=start;seekPending=false}catch(_){}};player.onloadedmetadata=()=>{if(seekPending)seek()};
   function failed(){if(serial!==playSerial)return;let old=mode;failedTracks.add(t.src);stopPlayer();if(old==='sample')return msg('试听音频不可用，请检查 audio 文件夹。');fallback(i,old==='repeat',old==='once')}
   player.onerror=failed;
@@ -631,7 +631,7 @@ function loadTrack(t,i,kind){
        let end=t.cues[i+1]??t.duration;if(time>=end-.11){if(kind==='repeat'){player.currentTime=start}else{player.pause();lineOnce=false;stopPlayer();updateSentence()}}return;
     }
     let j=trackIndex;while(j+1<t.cues.length&&time>=t.cues[j+1])j++;while(j>0&&time<t.cues[j]-.07)j--;
-    if(j!==trackIndex){trackIndex=j;currentSentence=j;updateSentence();msg(voiceName()+' · 正在播放第 '+(j+1)+' 句');markVoiceLine(j,voiceName())}
+    if(j!==trackIndex){trackIndex=j;currentSentence=j;updateSentence();msg(voiceName()+' · 正在播放第 '+(j+1)+' 句')}
   };
   if(kind==='once'||kind==='repeat')clipTimer=setInterval(()=>{if(!player.paused)player.ontimeupdate?.()},35);
   player.onended=()=>{if(serial!==playSerial)return;if(kind==='repeat'){player.currentTime=start;player.play().catch(()=>{pausing=true;msg('点「播放 / 继续」恢复。')});return}if(kind==='full'&&audio.loop){currentSentence=0;updateSentence();loadTrack(t,0,'full');return}lineOnce=false;halt();updateSentence()};
@@ -659,7 +659,7 @@ function installVoice(){
   if((oldMode==='repeat'&&wasPlaying)||(!oldMode&&wasReading&&wasSingle)){playLine(oldIndex,true);return}
   if((oldMode==='full'&&wasPlaying)||(!oldMode&&wasReading)){single=false;reading=true;readSentence()}
  };description();
- let note=node('p',available.length?'正文逐句、循环、全文均使用选定网站音色，播放时显示实际音色。切换音色会从当前句重新播放；若音频缺失则明确提示。单词及自定义文本仍使用设备实时语音。':'自然人声配套音频尚未生成。这是构建源文件，不是完成版。生成完成后才会显示六种音色。',lite);note.className='muted';
+ let note=node('p',available.length?'正文逐句、循环、全文均使用选定网站音色。切换音色会从当前句重新播放；若音频缺失则明确提示。单词及自定义文本仍使用设备实时语音。':'自然人声配套音频尚未生成。这是构建源文件，不是完成版。生成完成后才会显示六种音色。',lite);note.className='muted';
 }
 // On-device audio archive; blobs are deliberately not copied into JSON backups.
 let dbP;function db(){return dbP??=new Promise((ok,bad)=>{let r=indexedDB.open('room-audio-v6',1);r.onupgradeneeded=()=>r.result.createObjectStore('audio');r.onsuccess=()=>ok(r.result);r.onerror=()=>bad(r.error)})}async function dbPut(id,blob){let d=await db();return new Promise((ok,bad)=>{let t=d.transaction('audio','readwrite');t.objectStore('audio').put(blob,id);t.oncomplete=ok;t.onerror=()=>bad(t.error);t.onabort=()=>bad(t.error)})}async function dbGet(id){let d=await db();return new Promise((ok,bad)=>{let r=d.transaction('audio').objectStore('audio').get(id);r.onsuccess=()=>ok(r.result);r.onerror=()=>bad(r.error)})}
