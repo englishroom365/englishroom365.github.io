@@ -588,7 +588,29 @@ function reportVoiceError(i,reason){
  msg(text);markVoiceLine(i,reason,true);
 }
 function chooseSystem(key){const gb=key==='sys_daniel',lang=gb?'en-gb':'en-us',name=gb?'Daniel':'Samantha';let same=voices.filter(v=>v.lang.toLowerCase().replace('_','-')===lang);let v=same.find(v=>/premium|enhanced|natural|neural/i.test(v.name))||same.find(v=>v.name.toLowerCase().startsWith(name.toLowerCase()))||same[0]||voices[0];voiceSelect.value=v?.voiceURI||'';return v}
-function selectedTrack(){if(lessons[idx]?.blob||chosen.startsWith('sys_'))return null;let t=manifest[chosen]?.tracks?.[lessons[idx]?.id];return t&&!failedTracks.has(t.src)&&Array.isArray(t.cues)&&t.cues.length===sentences().length?t:null}
+// Audio was rendered using the original splitter; the reader preserves abbreviations.
+const audioCueMaps=new WeakMap();
+function audioCueMap(lesson){
+ if(audioCueMaps.has(lesson))return audioCueMaps.get(lesson);
+ const original=lesson.p.flatMap(([en])=>(en.match(/[^.!?]+[.!?]+[”"']?|[^.!?]+$/g)||[en]).map(x=>x.trim()).filter(Boolean));
+ const displayed=lesson.p.flatMap(([en])=>splitSentence(en));
+ const clean=s=>s.replace(/\s/g,''),starts=[];let cursor=0;
+ for(const line of displayed){
+   const target=clean(line);let actual='';starts.push(cursor);
+   while(cursor<original.length&&actual.length<target.length)actual+=clean(original[cursor++]);
+   if(actual!==target)return null;
+ }
+ if(cursor!==original.length)return null;
+ const map={starts,sourceCount:original.length};audioCueMaps.set(lesson,map);return map;
+}
+function selectedTrack(){
+ const lesson=lessons[idx];if(!lesson||lesson.blob||chosen.startsWith('sys_'))return null;
+ const t=manifest[chosen]?.tracks?.[lesson.id];
+ if(!t||!Array.isArray(t.cues))return null;
+ const alignment=audioCueMap(lesson);
+ if(!alignment||t.cues.length!==alignment.sourceCount||alignment.starts.length!==sentences().length)return null;
+ return {...t,cues:alignment.starts.map(i=>t.cues[i])};
+}
 function description(){let v=chooseSystem(chosen);if(chosen.startsWith('sys_'))msg(v?'系统语音 · '+v.name:'设备尚无可用的本地英语语音。');else if(selectedTrack())msg(manifest[chosen].label+' · 本篇音频已随网站提供，无需加载模型。');else msg(voiceName()+' · 本篇配套音频暂不可用，不会自动改用其他音色。')}
 function stopPlayer(){clearVoiceBadge();playSerial++;clearInterval(clipTimer);clipTimer=null;player.pause();player.onended=null;player.onerror=null;player.onloadedmetadata=null;player.ontimeupdate=null;mode='';track=null;trackIndex=-1;pausing=false}
 halt=function(){stopPlayer();nativeHalt()};
