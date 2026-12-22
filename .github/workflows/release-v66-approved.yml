@@ -1,0 +1,33 @@
+name: Prepare approved V6.6.1 release
+on:
+  push:
+    branches: [practice-preview-v66]
+    paths: ['.github/workflows/release-v66-approved.yml']
+permissions:
+  contents: write
+jobs:
+  release:
+    if: github.ref == 'refs/heads/practice-preview-v66'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: practice-preview-v66
+          sparse-checkout: |
+            /index.html
+            /preview-v66.html
+          sparse-checkout-cone-mode: false
+      - name: Promote approved preview to homepage
+        run: |
+          set -e
+          test "$(git hash-object index.html)" = 3ff10955019c8c8e9ecf6b50bd0a536cf485f936
+          test "$(git hash-object preview-v66.html)" = 7f2777381298a55a469a50f915e69b1109a0fd2b
+          cp preview-v66.html index.html
+          git rm preview-v66.html
+          test "$(git hash-object index.html)" = 7f2777381298a55a469a50f915e69b1109a0fd2b
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add index.html
+          git commit -m 'Promote confirmed V6.6.1 to homepage'
+          git push origin HEAD:refs/heads/practice-preview-v66
