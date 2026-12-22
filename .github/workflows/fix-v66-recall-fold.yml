@@ -1,0 +1,48 @@
+name: Separate preview recall folds
+on:
+  push:
+    branches: [practice-preview-v66]
+    paths: ['.github/workflows/fix-v66-recall-fold.yml']
+permissions:
+  contents: write
+jobs:
+  patch:
+    if: github.ref == 'refs/heads/practice-preview-v66'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: practice-preview-v66
+          sparse-checkout: |
+            /preview-v66.html
+          sparse-checkout-cone-mode: false
+      - run: |
+          set -e
+          test "$(git hash-object preview-v66.html)" = ebffed567cd350538e17ae473ff0f31d820db7cf
+          python - preview-v66.html <<'PY'
+          from pathlib import Path
+          import sys
+          p=Path(sys.argv[1]);s=p.read_text(encoding='utf-8')
+          old="let full=practiceFold(root,'fullRecall','全文默写',false);let ft=node('textarea','',full);ft.placeholder='尝试脱稿写出全文';ft.value=state.full||'';ft.oninput=()=>{state.full=ft.value;persist()};let ff=node('div','',full);btn('全文核对',()=>{try{attemptFeedback(ff,compare(sentences().join(' '),ft.value),sentences().join(' '))}catch(e){node('p',e.message,ff)}},full)}draw();}"
+          new="""}draw();}
+          function fullRecallPanel(c){
+           const state=rec().cloze??={index:0,level:'40',answers:{}};
+           const root=node('div','',c);root.className='practiceBox';
+           let ft=node('textarea','',root);ft.placeholder='尝试脱稿写出全文';ft.value=state.full||'';ft.oninput=()=>{state.full=ft.value;persist()};
+           let ff=node('div','',root);btn('全文核对',()=>{try{attemptFeedback(ff,compare(sentences().join(' '),ft.value),sentences().join(' '))}catch(e){node('p',e.message,ff)}},root)
+          }"""
+          assert s.count(old)==1
+          s=s.replace(old,new,1)
+          old="else if(stage===2){let d=practiceFold(c,'cloze','背诵挖空',true);clozePanel(d)}"
+          new="else if(stage===2){let d=practiceFold(c,'cloze','背诵挖空',true);clozePanel(d);let f=practiceFold(c,'fullRecall','全文默写',false);fullRecallPanel(f)}"
+          assert s.count(old)==1
+          s=s.replace(old,new,1);p.write_text(s,encoding='utf-8')
+          print('Cloze and full recall are independent sibling sections; record keys unchanged.')
+          PY
+          test "$(git hash-object preview-v66.html)" = 7f2777381298a55a469a50f915e69b1109a0fd2b
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add preview-v66.html
+          git commit -m 'Use separate sibling folds for cloze and full recall'
+          git push origin HEAD:refs/heads/practice-preview-v66
